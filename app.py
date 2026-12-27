@@ -228,6 +228,7 @@ for column, question in zip(st.columns(len(SAMPLE_QUESTIONS)), SAMPLE_QUESTIONS)
 
 
 def build_context(prompt):
+    chunks = st.session_state.get("doc_chunks") or []  # refresh: + attachment may have just loaded
     """Always include uploaded chunks: relevant first, then the rest."""
     if not chunks:
         return ""
