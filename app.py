@@ -83,7 +83,7 @@ st.markdown(
       <p><strong>Semantic embeddings document Q&amp;A</strong> &middot;
       FastEmbed <strong>bge-small</strong> ({EMBEDDING_MODEL}) &middot;
       Groq via LangChain ({GROQ_MODEL})</p>
-      <p>Upload a PDF, TXT or DOCX in the main chat area — or attach one with the + in the message box — and ask something about your document, or try the built-in
+      <p>Attach a PDF, TXT or DOCX with the + in the message box and ask about it, or try the built-in
       sample. Retrieval runs in memory with cosine similarity, with a
       keyword-overlap fallback if embeddings are unavailable.</p>
     </div>
@@ -93,7 +93,7 @@ st.markdown(
 
 st.subheader("How it works")
 steps = [
-    ("1. Add a document", "Upload a PDF, TXT or DOCX in the main chat area, attach one with the + in the message box, or load the sample document."),
+    ("1. Add a document", "Attach a PDF, TXT or DOCX with the + in the message box, or load the sample document."),
     ("2. Chunk the text", "The extracted text is split into overlapping chunks kept in your session."),
     ("3. Embed and retrieve", f"FastEmbed ({EMBEDDING_MODEL}) embeds chunks and your question; cosine similarity ranks them, with keyword fallback."),
     ("4. Answer with Groq", "The most relevant chunks go first into the context for the Groq chat model."),
@@ -164,12 +164,8 @@ def get_llm():
 
 
 # --- Document input ---------------------------------------------------------
-st.subheader("Document")
-upload_col, sample_col = st.columns([2, 1])
-with upload_col:
-    uploaded = st.file_uploader(
-        "Upload a document (PDF, TXT, DOCX)", type=["pdf", "txt", "docx"]
-    )
+st.caption("📎 Attach a PDF, TXT or DOCX with the + in the message box below, then ask something about your document.")
+sample_col = st.columns([1, 3])[0]  # small sample button; attach documents via + in the chatbox # 
 with sample_col:
     st.write("")
     st.write("No file handy?")
@@ -177,7 +173,7 @@ with sample_col:
         load_document(SAMPLE_NAME, SAMPLE_TEXT, "sample-document")
         st.rerun()
 
-if uploaded is not None:
+if False:  # duplicate upload removed; documents attach via + in the chat box
     doc_id = f"{uploaded.name}:{uploaded.size}"
     if doc_id not in (st.session_state.get("doc_id"), st.session_state.get("removed_doc_id")):
         try:
@@ -283,7 +279,10 @@ submission = st.chat_input(
 if submission:
     for attached in submission.files:
         try:
-            load_document(attached.name, extract_text(attached))
+            attached_text = extract_text(attached)
+            if not attached_text.strip():
+                raise ValueError("no readable text found")
+            load_document(attached.name, attached_text, f"{attached.name}:{attached.size}")  # extract_text(attached))
         except Exception as exc:
             st.error(f"Could not read {attached.name}: {exc}")
     prompt = submission.text.strip() or prompt
