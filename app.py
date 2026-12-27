@@ -16,6 +16,10 @@ from dotenv import load_dotenv
 from document_loader import extract_text
 from retrieval import DEFAULT_EMBEDDING_MODEL, chunk_text, retrieve_detailed
 
+from datetime import datetime
+
+from pdf_export import build_answer_pdf, build_chat_pdf
+
 load_dotenv()
 
 CONTEXT_BUDGET = 12000  # characters of document context per request
@@ -253,9 +257,25 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if not st.session_state.messages:
     st.caption("Ask about your document, for example: 'Summarise the key points' or 'What does it say about ...?'")
-for message in st.session_state.messages:
+for index, message in enumerate(st.session_state.messages):
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
+        if message["role"] == "assistant":
+            question = next(
+                (
+                    earlier["content"]
+                    for earlier in reversed(st.session_state.messages[:index])
+                    if earlier["role"] == "user"
+                ),
+                None,
+            )
+            st.download_button(
+                "Download answer as PDF",
+                data=build_answer_pdf(message["content"], question=question),
+                file_name=f"answer-{index}.pdf",
+                mime="application/pdf",
+                key=f"download-answer-{index}",
+            )
 
 prompt = st.session_state.pop("pending_prompt", None) or st.chat_input(
     "Ask something about your document..."
@@ -275,6 +295,13 @@ if prompt:
         with st.chat_message("assistant"):
             st.markdown(reply)
         st.session_state.messages.append({"role": "assistant", "content": reply})
+            st.download_button(
+                "Download answer as PDF",
+                data=build_answer_pdf(reply, question=prompt),
+                file_name=f"answer-{len(st.session_state.messages) - 1}.pdf",
+                mime="application/pdf",
+                key=f"download-answer-{len(st.session_state.messages) - 1}",
+            )
     else:
         with st.spinner("Searching the document..."):
             context = build_context(prompt)
@@ -305,6 +332,26 @@ if prompt:
                 reply = f"Sorry - the model request failed: {exc}"
             st.markdown(reply)
         st.session_state.messages.append({"role": "assistant", "content": reply})
+            st.download_button(
+                "Download answer as PDF",
+                data=build_answer_pdf(reply, question=prompt),
+                file_name=f"answer-{len(st.session_state.messages) - 1}.pdf",
+                mime="application/pdf",
+                key=f"download-answer-{len(st.session_state.messages) - 1}",
+            )
+
+with st.sidebar:
+    st.divider()
+    st.subheader("Export")
+    st.download_button(
+        "Download chat as PDF",
+        data=build_chat_pdf(st.session_state.messages),
+        file_name=f"chat-{datetime.now():%Y%m%d-%H%M}.pdf",
+        mime="application/pdf",
+        disabled=not st.session_state.messages,
+        use_container_width=True,
+        help="Download the whole conversation as a PDF.",
+    )
 
 st.divider()
 st.caption(
