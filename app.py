@@ -14,7 +14,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from document_loader import extract_text
-from retrieval import chunk_text, retrieve
+from retrieval import chunk_text, retrieve_detailed
 
 load_dotenv()
 
@@ -85,7 +85,10 @@ def build_context(prompt):
     """Always include uploaded chunks: relevant first, then the rest."""
     if not chunks:
         return ""
-    ordered = list(retrieve(prompt, chunks, k=len(chunks)))
+    result = retrieve_detailed(prompt, chunks, top_k=len(chunks))
+    st.session_state.retrieval_mode = result.mode
+    st.session_state.retrieval_model = result.model
+    ordered = list(result.chunks)
     for chunk in chunks:  # safety net: never drop a chunk silently
         if chunk not in ordered:
             ordered.append(chunk)
@@ -110,7 +113,13 @@ if prompt:
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
-    context = build_context(prompt)
+    with st.spinner('Searching the document...'):
+        context = build_context(prompt)
+    if context:
+        mode = st.session_state.get('retrieval_mode')
+        model = st.session_state.get('retrieval_model')
+        label = f'semantic embeddings ({model}, cosine similarity)' if mode == 'embeddings' else 'keyword-overlap fallback (embedding model unavailable)'
+        st.caption(f'Document retrieval: {label}.')
     system = "You are a helpful assistant."
     if context:
         system += (

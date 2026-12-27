@@ -4,3 +4,4 @@ langchain-groq
 python-dotenv
 pypdf
 python-docx
+fastembed>=0.4.0
