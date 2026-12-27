@@ -278,18 +278,18 @@ for index, message in enumerate(st.session_state.messages):
             )
 
 prompt = st.session_state.pop("pending_prompt", None)
-    submission = st.chat_input(
-    ("Ask something about your document..." if st.session_state.document_text else "Ask me anything... or attach a PDF, TXT or DOCX with +"), accept_file=True, file_type=["pdf", "txt", "docx"])
-    if submission:
-        for attached in submission.files:
-            try:
-                load_document(attached.name, extract_text(attached))
-            except Exception as exc:
-                st.error(f"Could not read {attached.name}: {exc}")
-        prompt = submission.text.strip() or prompt
-        if submission.files and not prompt:
-            prompt = "Summarise this document and list its key points."  #"
-)
+submission = st.chat_input(
+("Ask something about your document..." if st.session_state.document_text else "Ask me anything... or attach a PDF, TXT or DOCX with +"), accept_file=True, file_type=["pdf", "txt", "docx"])
+if submission:
+    for attached in submission.files:
+        try:
+            load_document(attached.name, extract_text(attached))
+        except Exception as exc:
+            st.error(f"Could not read {attached.name}: {exc}")
+    prompt = submission.text.strip() or prompt
+    if submission.files and not prompt:
+        prompt = "Summarise this document and list its key points."  #"
+
 if prompt:
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
