@@ -279,7 +279,7 @@ for index, message in enumerate(st.session_state.messages):
 
 prompt = st.session_state.pop("pending_prompt", None)
 submission = st.chat_input(
-("Ask something about your document..." if st.session_state.document_text else "Ask me anything... or attach a PDF, TXT or DOCX with +"), accept_file=True, file_type=["pdf", "txt", "docx"])
+("Ask something about your document..." if st.session_state.get("doc_chunks") else "Ask me anything... or attach a PDF, TXT or DOCX with +"), accept_file=True, file_type=["pdf", "txt", "docx"])
 if submission:
     for attached in submission.files:
         try:
