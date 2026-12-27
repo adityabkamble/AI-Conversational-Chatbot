@@ -83,7 +83,7 @@ st.markdown(
       <p><strong>Semantic embeddings document Q&amp;A</strong> &middot;
       FastEmbed <strong>bge-small</strong> ({EMBEDDING_MODEL}) &middot;
       Groq via LangChain ({GROQ_MODEL})</p>
-      <p>Upload a document and ask questions about it, or try the built-in
+      <p>Upload a PDF, TXT or DOCX in the main chat area — or attach one with the + in the message box — and ask something about your document, or try the built-in
       sample. Retrieval runs in memory with cosine similarity, with a
       keyword-overlap fallback if embeddings are unavailable.</p>
     </div>
@@ -93,7 +93,7 @@ st.markdown(
 
 st.subheader("How it works")
 steps = [
-    ("1. Add a document", "Upload a PDF, TXT or DOCX file, or load the sample document."),
+    ("1. Add a document", "Upload a PDF, TXT or DOCX in the main chat area, attach one with the + in the message box, or load the sample document."),
     ("2. Chunk the text", "The extracted text is split into overlapping chunks kept in your session."),
     ("3. Embed and retrieve", f"FastEmbed ({EMBEDDING_MODEL}) embeds chunks and your question; cosine similarity ranks them, with keyword fallback."),
     ("4. Answer with Groq", "The most relevant chunks go first into the context for the Groq chat model."),
@@ -125,11 +125,11 @@ with st.sidebar:
             "to see how chunking works."
         )
     st.divider()
-    st.subheader("Stack")
-    st.caption(f"Embeddings: FastEmbed - {EMBEDDING_MODEL}")
-    st.caption("Retrieval: in-memory cosine similarity, keyword fallback")
-    st.caption(f"Chat model: Groq - {GROQ_MODEL}")
-    st.caption("Interface: Streamlit - Documents: PDF, TXT, DOCX")
+    pass  # Sidebar holds settings and export only; documents live in the mainchat area.
+    # st.caption(f"Embeddings: FastEmbed - {EMBEDDING_MODEL}")
+    # st.caption("Retrieval: in-memory cosine similarity, keyword fallback")
+    # st.caption(f"Chat model: Groq - {GROQ_MODEL}")
+    # st.caption("Interface: Streamlit - Documents: PDF, TXT, DOCX")
     st.divider()
     if st.button("Clear chat", use_container_width=True):
         st.session_state.messages = []
@@ -277,8 +277,18 @@ for index, message in enumerate(st.session_state.messages):
                 key=f"download-answer-{index}",
             )
 
-prompt = st.session_state.pop("pending_prompt", None) or st.chat_input(
-    "Ask something about your document..."
+prompt = st.session_state.pop("pending_prompt", None)
+    submission = st.chat_input(
+    ("Ask something about your document..." if st.session_state.document_text else "Ask me anything... or attach a PDF, TXT or DOCX with +"), accept_file=True, file_type=["pdf", "txt", "docx"])
+    if submission:
+        for attached in submission.files:
+            try:
+                load_document(attached.name, extract_text(attached))
+            except Exception as exc:
+                st.error(f"Could not read {attached.name}: {exc}")
+        prompt = submission.text.strip() or prompt
+        if submission.files and not prompt:
+            prompt = "Summarise this document and list its key points."  #"
 )
 if prompt:
     st.session_state.messages.append({"role": "user", "content": prompt})

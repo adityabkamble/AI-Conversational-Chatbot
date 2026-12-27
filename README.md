@@ -27,7 +27,7 @@ A Streamlit chat app that talks to a Groq-hosted large language model through La
 ## Features
 
 - Chat with a Groq-hosted LLM via `langchain-groq` (default model: `openai/gpt-oss-20b`, overridable with `GROQ_MODEL`)
-- Document Q&A over PDF / TXT / DOCX uploads
+- Document Q&A over PDF / TXT / DOCX uploads from the main chat area — upload in the document panel or attach with the + in the message box (ChatGPT-style), ask something about your document, or load the built-in sample document; the sidebar holds settings and export only
 - Session conversation history, with a **Clear chat** button in the sidebar
 - **PDF download** - download the whole chat from the sidebar, or any single answer (with its question) from under that answer
 - Bring-your-own-key support: on a deployment without a server-side key, visitors can paste their own Groq API key in the sidebar (used for that session only, not stored by the app)
