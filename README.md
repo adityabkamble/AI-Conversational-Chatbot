@@ -10,6 +10,20 @@ A Streamlit chat app that talks to a Groq-hosted large language model through La
 
 > **Retrieval:** document chunks are embedded locally with a lightweight ONNX model (FastEmbed, `BAAI/bge-small-en-v1.5` by default) and ranked by in-memory cosine similarity — no vector database (no FAISS/Chroma) and no document text is sent to an embedding API. If the model cannot be downloaded or loaded, the app falls back to keyword-overlap ranking and says so under the answer. Replies are returned in full rather than streamed token-by-token.
 
+## Screenshots
+
+![AI Conversational Chatbot home screen with document upload and sample questions](assets/screenshot-home.png)
+
+*Home screen: upload a PDF, TXT or DOCX document, or load the built-in sample.*
+
+![Document question answering with a grounded answer in the chat](assets/screenshot-document-qa.png)
+
+*Document Q&A: a sample question answered from the loaded document.*
+
+<img src="assets/screenshot-mobile.png" alt="AI Conversational Chatbot on a mobile screen" width="320">
+
+*The same app on a mobile screen.*
+
 ## Features
 
 - Chat with a Groq-hosted LLM via `langchain-groq` (default model: `openai/gpt-oss-20b`, overridable with `GROQ_MODEL`)
