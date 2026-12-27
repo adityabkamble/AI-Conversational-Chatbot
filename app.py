@@ -294,7 +294,7 @@ if prompt:
         )
         with st.chat_message("assistant"):
             st.markdown(reply)
-        st.session_state.messages.append({"role": "assistant", "content": reply})
+            st.session_state.messages.append({"role": "assistant", "content": reply})
             st.download_button(
                 "Download answer as PDF",
                 data=build_answer_pdf(reply, question=prompt),
@@ -331,7 +331,7 @@ if prompt:
             except Exception as exc:
                 reply = f"Sorry - the model request failed: {exc}"
             st.markdown(reply)
-        st.session_state.messages.append({"role": "assistant", "content": reply})
+            st.session_state.messages.append({"role": "assistant", "content": reply})
             st.download_button(
                 "Download answer as PDF",
                 data=build_answer_pdf(reply, question=prompt),
