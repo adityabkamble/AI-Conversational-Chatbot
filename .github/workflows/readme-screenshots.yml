@@ -22,33 +22,50 @@ jobs:
           from playwright.sync_api import sync_playwright
           URL = 'https://adityabkamble-ai-chatbot.streamlit.app/'
           TOP = "() => { document.querySelectorAll('*').forEach(e => { e.scrollTop = 0; }); window.scrollTo(0, 0); }"
+          def app_frame(page):
+              for i in range(90):
+                  for fr in page.frames:
+                      try:
+                          if fr.get_by_text('How it works').count():
+                              print('app frame', fr.url)
+                              return fr
+                      except Exception:
+                          pass
+                  if i == 45:
+                      print('reloading, frames', [f.url for f in page.frames])
+                      page.reload(wait_until='domcontentloaded')
+                  page.wait_for_timeout(2000)
+              print('frames', [f.url for f in page.frames])
+              print(page.content()[:3000])
+              raise RuntimeError('app did not load')
           with sync_playwright() as p:
               browser = p.chromium.launch()
               page = browser.new_page(viewport={'width': 1280, 'height': 1024})
               page.goto(URL, wait_until='domcontentloaded', timeout=120000)
-              page.get_by_text('How it works').first.wait_for(timeout=120000)
+              app = app_frame(page)
               page.wait_for_timeout(4000)
-              page.evaluate(TOP)
+              app.evaluate(TOP)
               page.wait_for_timeout(1000)
               page.screenshot(path='assets/screenshot-home.png')
-              page.get_by_role('button', name='Load sample document').click(timeout=30000)
+              app.get_by_role('button', name='Load sample document').click(timeout=30000)
               page.wait_for_timeout(6000)
-              page.get_by_role('button', name='Which embedding model does this app use?').click(timeout=30000)
+              app.get_by_role('button', name='Which embedding model does this app use?').click(timeout=30000)
               try:
-                  page.wait_for_function("() => document.querySelectorAll('[data-testid=\"stChatMessage\"]').length >= 2", timeout=150000)
+                  app.wait_for_function("() => document.querySelectorAll('[data-testid=\"stChatMessage\"]').length >= 2", timeout=150000)
               except Exception as e:
                   print('answer wait:', e)
               page.wait_for_timeout(8000)
-              msgs = page.locator('[data-testid="stChatMessage"]')
+              msgs = app.locator('[data-testid="stChatMessage"]')
+              print('chat messages', msgs.count())
               if msgs.count():
                   msgs.last.scroll_into_view_if_needed()
                   page.wait_for_timeout(1000)
               page.screenshot(path='assets/screenshot-document-qa.png')
               mobile = browser.new_page(viewport={'width': 430, 'height': 1100})
               mobile.goto(URL, wait_until='domcontentloaded', timeout=120000)
-              mobile.get_by_text('How it works').first.wait_for(timeout=120000)
+              mapp = app_frame(mobile)
               mobile.wait_for_timeout(4000)
-              mobile.evaluate(TOP)
+              mapp.evaluate(TOP)
               mobile.wait_for_timeout(1000)
               mobile.screenshot(path='assets/screenshot-mobile.png')
               browser.close()
