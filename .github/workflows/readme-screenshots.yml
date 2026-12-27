@@ -1,0 +1,86 @@
+name: readme-screenshots
+on:
+  push:
+    paths: ['.github/workflows/readme-screenshots.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Playwright
+        run: |
+          pip install -q playwright
+          python -m playwright install --with-deps chromium
+      - name: Capture screenshots and update README
+        run: |
+          mkdir -p assets
+          cat > /tmp/shots.py <<'PY'
+          import os
+          from playwright.sync_api import sync_playwright
+          URL = 'https://adityabkamble-ai-chatbot.streamlit.app/'
+          TOP = "() => { document.querySelectorAll('*').forEach(e => { e.scrollTop = 0; }); window.scrollTo(0, 0); }"
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page(viewport={'width': 1280, 'height': 1024})
+              page.goto(URL, wait_until='domcontentloaded', timeout=120000)
+              page.get_by_text('How it works').first.wait_for(timeout=120000)
+              page.wait_for_timeout(4000)
+              page.evaluate(TOP)
+              page.wait_for_timeout(1000)
+              page.screenshot(path='assets/screenshot-home.png')
+              page.get_by_role('button', name='Load sample document').click(timeout=30000)
+              page.wait_for_timeout(6000)
+              page.get_by_role('button', name='Which embedding model does this app use?').click(timeout=30000)
+              try:
+                  page.wait_for_function("() => document.querySelectorAll('[data-testid=\"stChatMessage\"]').length >= 2", timeout=150000)
+              except Exception as e:
+                  print('answer wait:', e)
+              page.wait_for_timeout(8000)
+              msgs = page.locator('[data-testid="stChatMessage"]')
+              if msgs.count():
+                  msgs.last.scroll_into_view_if_needed()
+                  page.wait_for_timeout(1000)
+              page.screenshot(path='assets/screenshot-document-qa.png')
+              mobile = browser.new_page(viewport={'width': 430, 'height': 1100})
+              mobile.goto(URL, wait_until='domcontentloaded', timeout=120000)
+              mobile.get_by_text('How it works').first.wait_for(timeout=120000)
+              mobile.wait_for_timeout(4000)
+              mobile.evaluate(TOP)
+              mobile.wait_for_timeout(1000)
+              mobile.screenshot(path='assets/screenshot-mobile.png')
+              browser.close()
+          for f in sorted(os.listdir('assets')):
+              print(f, os.path.getsize('assets/' + f))
+          section = '''## Screenshots
+
+          ![AI Conversational Chatbot home screen with document upload and sample questions](assets/screenshot-home.png)
+
+          *Home screen: upload a PDF, TXT or DOCX document, or load the built-in sample.*
+
+          ![Document question answering with a grounded answer in the chat](assets/screenshot-document-qa.png)
+
+          *Document Q&A: a sample question answered from the loaded document.*
+
+          <img src="assets/screenshot-mobile.png" alt="AI Conversational Chatbot on a mobile screen" width="320">
+
+          *The same app on a mobile screen.*
+
+          '''
+          readme = open('README.md').read()
+          if '## Screenshots' not in readme:
+              readme = readme.replace('## Features', section + '## Features', 1)
+              open('README.md', 'w').write(readme)
+          print('README updated')
+          PY
+          python /tmp/shots.py
+      - name: Commit screenshots
+        run: |
+          rm .github/workflows/readme-screenshots.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets README.md .github/workflows/readme-screenshots.yml
+          git commit -m 'Add real screenshots to README'
+          git push
