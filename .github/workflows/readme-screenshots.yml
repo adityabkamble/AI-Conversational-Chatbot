@@ -32,11 +32,8 @@ jobs:
                       except Exception:
                           pass
                   if i == 45:
-                      print('reloading, frames', [f.url for f in page.frames])
                       page.reload(wait_until='domcontentloaded')
                   page.wait_for_timeout(2000)
-              print('frames', [f.url for f in page.frames])
-              print(page.content()[:3000])
               raise RuntimeError('app did not load')
           with sync_playwright() as p:
               browser = p.chromium.launch()
@@ -48,8 +45,9 @@ jobs:
               page.wait_for_timeout(1000)
               page.screenshot(path='assets/screenshot-home.png')
               app.get_by_role('button', name='Load sample document').click(timeout=30000)
-              page.wait_for_timeout(6000)
-              app.get_by_role('button', name='Which embedding model does this app use?').click(timeout=30000)
+              page.wait_for_timeout(10000)
+              print('buttons', app.locator('button').all_inner_texts())
+              app.locator('button', has_text='Which embedding model').first.click(timeout=30000)
               try:
                   app.wait_for_function("() => document.querySelectorAll('[data-testid=\"stChatMessage\"]').length >= 2", timeout=150000)
               except Exception as e:
