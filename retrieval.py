@@ -1,128 +1,209 @@
-"""Chunking and retrieval: FastEmbed embeddings + cosine, keyword fallback.
-Primary: lightweight ONNX model (BAAI/bge-small-en-v1.5 default) via
-FastEmbed, ranked by in-memory cosine similarity; chunk vectors for the
-most recent documents are cached in-process only (no vector database).
-If package/model/encoding fails, fall back to keyword-overlap ranking.
-Env: EMBEDDING_MODEL overrides model; EMBEDDINGS_DISABLED=1 forces keyword.
+"""Chunking and retrieval with source citations.
+
+How it works, in plain terms:
+1. A document is split into overlapping ``Chunk`` objects. A Chunk is a
+   normal string plus where it came from: file name, PDF page (if any)
+   and chunk number. That metadata is what makes citations possible.
+2. FastEmbed (a small ONNX model, BAAI/bge-small-en-v1.5) turns the
+   question and each chunk into vectors; chunks are ranked by cosine
+   similarity in memory. There is no persistent vector database.
+3. If FastEmbed is unavailable or fails, ranking falls back to simple
+   keyword overlap, and the result says which mode was used.
+
+Env: EMBEDDING_MODEL overrides the model; EMBEDDINGS_DISABLED=1 forces
+the keyword fallback (used by tests and offline runs).
 """
+
 from __future__ import annotations
-import hashlib, math, os, re
+
+import hashlib
+import math
+import os
+import re
 from collections import OrderedDict
 from dataclasses import dataclass
 from threading import Lock
 from typing import Optional, Tuple
+
 DEFAULT_EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
+
+
+class Chunk(str):
+    """Chunk text that also remembers its source, page and number."""
+
+    def __new__(cls, text, source="document", page=None, index=1):
+        chunk = super().__new__(cls, text)
+        chunk.source = source
+        chunk.page = page
+        chunk.index = index
+        return chunk
+
+    @property
+    def label(self):
+        """Citation label, e.g. ``report.pdf, p. 3, chunk 7``."""
+        page = f", p. {self.page}" if self.page else ""
+        return f"{self.source}{page}, chunk {self.index}"
+
+
 @dataclass(frozen=True)
 class RetrievalResult:
-    chunks: Tuple[str, ...]
-    mode: str
+    chunks: Tuple[Chunk, ...]
+    mode: str  # "semantic" or "keyword"
     model: Optional[str] = None
     scores: Tuple[float, ...] = ()
-def chunk_text(text, chunk_size=800, overlap=100):
+
+    @property
+    def citations(self):
+        return tuple(chunk.label for chunk in self.chunks)
+
+
+def chunk_text(text, chunk_size=800, overlap=120, source="document",
+               page=None, start_index=1):
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
     if not 0 <= overlap < chunk_size:
         raise ValueError("overlap must be < chunk_size")
-    text = text.strip()
-    if not text:
-        return []
-    if len(text) <= chunk_size:
-        return [text]
-    step = chunk_size - overlap
-    return [text[i:i+chunk_size] for i in range(0, len(text), step)]
-def _terms(text):
-    return set(re.findall(r"[a-z0-9]+", text.lower()))
-def _keyword_rank(query, chunks):
-    q = _terms(query)
-    scored = [(i, float(len(q & _terms(c)))) for i, c in enumerate(chunks)]
-    return sorted(scored, key=lambda x: (-x[1], x[0]))
+    text = (text or "").strip()
+    chunks, start = [], 0
+    while start < len(text):
+        end = min(start + chunk_size, len(text))
+        if end < len(text):  # prefer ending at a word boundary
+            boundary = text.rfind(" ", start, end)
+            if boundary > start:
+                end = boundary
+        piece = text[start:end].strip()
+        if piece:
+            chunks.append(Chunk(piece, source, page,
+                                start_index + len(chunks)))
+        if end >= len(text):
+            break
+        start = max(end - overlap, start + 1)
+    return chunks
+
+
+def chunk_pages(pages, source, chunk_size=800, overlap=120):
+    """Chunk ``[(page, text), ...]`` keeping page numbers in citations.
+
+    Chunk numbers run across the whole document, so ``chunk 7`` is
+    unique within a file even when it spans several pages.
+    """
+    chunks = []
+    for page, text in pages:
+        chunks.extend(chunk_text(text, chunk_size, overlap, source,
+                                 page, start_index=len(chunks) + 1))
+    return chunks
+
+
+def embedding_model_name():
+    return os.getenv("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
+
+
+def embeddings_disabled():
+    return os.getenv("EMBEDDINGS_DISABLED", "").strip().lower() in {
+        "1", "true", "yes", "on"}
+
+
 def cosine_similarity(a, b):
     if len(a) != len(b):
-        raise ValueError("vectors must have same dimension")
-    dot = sum(x*y for x, y in zip(a, b))
-    na = math.sqrt(sum(x*x for x in a))
-    nb = math.sqrt(sum(y*y for y in b))
-    return 0.0 if na == 0.0 or nb == 0.0 else dot/(na*nb)
-def _as_vectors(raw, expected):
-    vectors = [[float(v) for v in vec] for vec in raw]
-    if len(vectors) != expected:
-        raise ValueError("embedder returned wrong number of vectors")
-    if vectors and any(len(v) != len(vectors[0]) or not v for v in vectors):
-        raise ValueError("embedder returned inconsistent dimensions")
-    return vectors
-def _encode(embedder, texts, query=False):
-    if query and hasattr(embedder, "query_embed"):
-        raw = embedder.query_embed(list(texts))
-    elif hasattr(embedder, "embed"):
-        raw = embedder.embed(list(texts))
-    elif hasattr(embedder, "encode"):
-        raw = embedder.encode(list(texts))
-    elif callable(embedder):
-        raw = embedder(list(texts))
-    else:
-        raise TypeError("embedder must be callable or provide embed()/encode()")
-    return _as_vectors(raw, len(texts))
-_lock = Lock()
-_models = {}
-_failures = {}
-_vector_cache = OrderedDict()
-def embedding_model_name():
-    return os.getenv("EMBEDDING_MODEL", "").strip() or DEFAULT_EMBEDDING_MODEL
-def embeddings_disabled():
-    return os.getenv("EMBEDDINGS_DISABLED", "").strip().lower() in {"1", "true", "yes"}
-def _load_embedder(name):
-    with _lock:
-        if name in _models:
-            return _models[name]
-        if name in _failures:
-            raise _failures[name]
-        try:
+        raise ValueError("vectors must have the same length")
+    dot = sum(x * y for x, y in zip(a, b))
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return dot / norm if norm else 0.0
+
+
+_STOPWORDS = set("""a an and are as at be by for from how in is it of on
+or that the this to was what when where which who why with""".split())
+
+
+def _tokens(text):
+    return [t for t in re.findall(r"[a-z0-9]+", text.lower())
+            if t not in _STOPWORDS]
+
+
+def keyword_scores(query, chunks):
+    wanted = set(_tokens(query))
+    scores = []
+    for chunk in chunks:
+        words = _tokens(str(chunk))
+        hits = sum(1 for word in words if word in wanted)
+        scores.append(hits / math.sqrt(len(words)) if words else 0.0)
+    return scores
+
+
+# Cache chunk vectors for the two most recent document sets so follow-up
+# questions do not re-embed the same chunks. In memory only.
+_cache = OrderedDict()
+_cache_lock = Lock()
+_model = None
+
+
+def _encode(texts, embedder):
+    """Encode texts with FastEmbed, or an injected embedder in tests."""
+    global _model
+    if embedder is None:
+        if _model is None:  # load the ONNX model once, then reuse it
             from fastembed import TextEmbedding
-            model = TextEmbedding(model_name=name)
-        except Exception as exc:
-            _failures[name] = exc
-            raise
-        _models[name] = model
-        return model
-def _cached_vectors(name, embedder, chunks):
-    h = hashlib.sha256(name.encode())
-    for c in chunks:
-        h.update(b"\0" + c.encode())
-    key = h.hexdigest()
-    with _lock:
-        if key in _vector_cache:
-            _vector_cache.move_to_end(key)
-            return _vector_cache[key]
-    vectors = _encode(embedder, chunks)
-    with _lock:
-        _vector_cache[key] = vectors
-        while len(_vector_cache) > 2:
-            _vector_cache.popitem(last=False)
+
+            _model = TextEmbedding(model_name=embedding_model_name())
+        embedder = _model
+    if hasattr(embedder, "embed"):
+        vectors = embedder.embed(list(texts))
+    elif hasattr(embedder, "encode"):
+        vectors = embedder.encode(list(texts))
+    else:
+        vectors = embedder(list(texts))
+    return [[float(value) for value in vector] for vector in vectors]
+
+
+def _chunk_vectors(chunks, embedder):
+    if embedder is not None:  # injected embedders (tests) are not cached
+        return _encode(chunks, embedder)
+    key = hashlib.sha256(
+        (embedding_model_name() + "\0" + "\0".join(chunks)).encode()
+    ).hexdigest()
+    with _cache_lock:
+        if key in _cache:
+            _cache.move_to_end(key)
+            return _cache[key]
+    vectors = _encode(chunks, None)
+    with _cache_lock:
+        _cache[key] = vectors
+        while len(_cache) > 2:
+            _cache.popitem(last=False)
     return vectors
-def retrieve_detailed(query, chunks, top_k=4, embedder=None, k=None):
-    """Top-k chunks; embedder=None=default model, False=keyword only.
-    Any embedding failure falls back to keyword-overlap ranking."""
-    if k is not None:
-        top_k = k
-    chunks = [c for c in chunks if c and c.strip()]
+
+
+def _as_chunks(chunks):
+    return [chunk if isinstance(chunk, Chunk)
+            else Chunk(str(chunk), index=number)
+            for number, chunk in enumerate(chunks, start=1)]
+
+
+def retrieve_detailed(query, chunks, top_k=4, embedder=None):
+    """Rank chunks for a query; semantic first, keyword as fallback."""
+    chunks = _as_chunks(chunks)
     if not chunks or top_k <= 0:
-        return RetrievalResult(chunks=(), mode="keyword")
-    limit = min(top_k, len(chunks))
-    use = embedder is not False and not (embedder is None and embeddings_disabled())
-    if use:
-        name = embedding_model_name() if embedder is None else None
+        return RetrievalResult((), "keyword")
+    mode, model, scores = "keyword", None, None
+    if not embeddings_disabled():
         try:
-            active = _load_embedder(name) if embedder is None else embedder
-            if embedder is None:
-                vectors = _cached_vectors(name, active, chunks)
-            else:
-                vectors = _encode(active, chunks)
-            qv = _encode(active, [query], query=True)[0]
-            ranked = sorted(((i, cosine_similarity(qv, v)) for i, v in enumerate(vectors)), key=lambda x: (-x[1], x[0]))[:limit]
-            return RetrievalResult(tuple(chunks[i] for i, _ in ranked), "embeddings", name, tuple(s for _, s in ranked))
+            vectors = _chunk_vectors(chunks, embedder)
+            query_vector = _encode([query], embedder)[0]
+            scores = [cosine_similarity(query_vector, v) for v in vectors]
+            mode, model = "semantic", embedding_model_name()
         except Exception:
-            pass
-    ranked = _keyword_rank(query, chunks)[:limit]
-    return RetrievalResult(tuple(chunks[i] for i, _ in ranked), "keyword", None, tuple(s for _, s in ranked))
-def retrieve(query, chunks, top_k=4, embedder=None, k=None):
-    return list(retrieve_detailed(query, chunks, top_k, embedder, k=k).chunks)
+            scores = None  # any embedding failure -> keyword fallback
+    if scores is None:
+        scores = keyword_scores(query, chunks)
+    ranked = sorted(range(len(chunks)), key=lambda i: scores[i],
+                    reverse=True)[:top_k]
+    return RetrievalResult(
+        chunks=tuple(chunks[i] for i in ranked),
+        mode=mode,
+        model=model,
+        scores=tuple(scores[i] for i in ranked),
+    )
+
+
+def retrieve(query, chunks, top_k=4, embedder=None):
+    return list(retrieve_detailed(query, chunks, top_k, embedder).chunks)
