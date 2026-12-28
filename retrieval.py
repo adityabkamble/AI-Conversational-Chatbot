@@ -303,3 +303,13 @@ def evaluate_retrieval(cases, chunks, k=4, embedder=None, chunk_vectors=None):  
         recalls.append(len(relevant & set(hit_ids)) / len(relevant) if relevant else 0)
         rrs.append(next((1 / (i + 1) for i, h in enumerate(hit_ids) if h in relevant), 0))
     return {'recall_at_k': sum(recalls) / len(recalls), 'mrr': sum(rrs) / len(rrs), 'cases': len(cases)}
+
+# Final hybrid signature matching retrieve()
+def hybrid_retrieve(question, chunks, k=4, embedder=None, chunk_vectors=None):  # noqa: F811
+    semantic = retrieve(question, chunks, top_k=max(k * 3, k), embedder=embedder)
+    bm25 = _bm25_scores(question, chunks); fused = {}
+    for rank, chunk in enumerate(semantic): fused[id(chunk)] = [chunk, 1 / (60 + rank + 1)]
+    for rank, i in enumerate(sorted(range(len(chunks)), key=lambda i: bm25[i], reverse=True)):
+        if bm25[i] <= 0: continue
+        fused.setdefault(id(chunks[i]), [chunks[i], 0.0])[1] += 1 / (60 + rank + 1)
+    return [c for c, _ in sorted(fused.values(), key=lambda x: x[1], reverse=True)[:k]]
