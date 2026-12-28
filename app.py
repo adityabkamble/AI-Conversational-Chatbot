@@ -13,7 +13,7 @@ import os
 import streamlit as st
 from dotenv import load_dotenv
 
-from document_loader import extract_text
+from document_loader import extract_pages
 from retrieval import DEFAULT_EMBEDDING_MODEL, chunk_text, retrieve_detailed
 
 from datetime import datetime
@@ -144,11 +144,11 @@ with st.sidebar:
         st.rerun()
 
 
-def load_document(name, text, doc_id):
-    st.session_state.doc_chunks = chunk_text(text)
-    st.session_state.doc_name = name
+def load_document(name, text, doc_id, append=False):  # text: str or [(page, text)]
+    st.session_state.doc_chunks = (st.session_state.get("doc_chunks", []) if append else []) + (chunk_pages(text, source=name) if isinstance(text, list) else chunk_text(text, source=name))
+    st.session_state.doc_name = (st.session_state.get("doc_name") + ", " + name if append and st.session_state.get("doc_name") else name)
     st.session_state.doc_id = doc_id
-    st.session_state.doc_chars = len(text.strip())
+    st.session_state.doc_chars = (st.session_state.get("doc_chars", 0) if append else 0) + (len(text.strip()) if isinstance(text, str) else sum(len(t) for _p, t in text))
     st.session_state.pop("retrieval_mode", None)
     st.session_state.pop("retrieval_model", None)
 
@@ -164,7 +164,7 @@ def get_llm():
 
 
 # --- Document input ---------------------------------------------------------
-st.caption("📎 Attach a PDF, TXT or DOCX with the + in the message box below, then ask something about your document.")
+st.caption("📎 Attach up to 5 PDF, TXT or DOCX files with the + in the message box below, then ask — answers cite file, page and chunk.")
 sample_col = st.columns([1, 3])[0]  # small sample button; attach documents via + in the chatbox # 
 with sample_col:
     st.write("")
@@ -177,11 +177,11 @@ if False:  # duplicate upload removed; documents attach via + in the chat box
     doc_id = f"{uploaded.name}:{uploaded.size}"
     if doc_id not in (st.session_state.get("doc_id"), st.session_state.get("removed_doc_id")):
         try:
-            text = extract_text(uploaded)
+            text = extract_pages(uploaded)
         except Exception as exc:
             st.warning(f"That document could not be read ({exc}). Please try another file.")
             text = ""
-        if text.strip():
+        if any(t.strip() for _p, t in text):
             load_document(uploaded.name, text, doc_id)
         elif text is not None:
             st.warning("No readable text was found in that document. Please try another file.")
@@ -235,7 +235,7 @@ def build_context(prompt):
     result = retrieve_detailed(prompt, chunks, top_k=len(chunks))
     st.session_state.retrieval_mode = result.mode
     st.session_state.retrieval_model = result.model
-    ordered = list(result.chunks)
+    ordered = list(result.chunks); st.session_state.last_citations = [getattr(c, "label", "document") for c in ordered[:4]]
     for chunk in chunks:  # safety net: never drop a chunk silently
         if chunk not in ordered:
             ordered.append(chunk)
@@ -243,7 +243,8 @@ def build_context(prompt):
     for chunk in ordered:
         if total + len(chunk) > CONTEXT_BUDGET and parts:
             break
-        parts.append(chunk)
+        parts.append("[" + getattr(chunk, "label", "document") + "] " +
+str(chunk))
         total += len(chunk)
     return "\n\n".join(parts)
 
@@ -276,14 +277,14 @@ for index, message in enumerate(st.session_state.messages):
 
 prompt = st.session_state.pop("pending_prompt", None)
 submission = st.chat_input(
-("Ask something about your document..." if st.session_state.get("doc_chunks") else "Ask me anything... or attach a PDF, TXT or DOCX with +"), accept_file=True, file_type=["pdf", "txt", "docx"])
+("Ask about your documents — attach up to 5 with + ..." if st.session_state.get("doc_chunks") else "Ask me anything... or attach a PDF, TXT or DOCX with +"), accept_file="multiple", file_type=["pdf", "txt", "docx"])
 if submission:
-    for attached in submission.files:
+    for file_number, attached in enumerate(submission.files[:5]):
         try:
-            attached_text = extract_text(attached)
-            if not attached_text.strip():
+            attached_text = extract_pages(attached)  # keeps PDF page numbers
+            if not any(t.strip() for _p, t in attached_text):
                 raise ValueError("no readable text found")
-            load_document(attached.name, attached_text, f"{attached.name}:{attached.size}")  # extract_text(attached))
+            load_document(attached.name, attached_text, f"{attached.name}:{attached.size}", append=file_number > 0)  # extract_text(attached))
         except Exception as exc:
             st.error(f"Could not read {attached.name}: {exc}")
     prompt = submission.text.strip() or prompt
@@ -303,7 +304,7 @@ if prompt:
             "are already loaded and ready."
         )
         with st.chat_message("assistant"):
-            st.markdown(reply)
+            reply += (chr(10) + chr(10) + "**Sources**" + chr(10) + chr(10).join("- [" + c + "]" for c in st.session_state.get("last_citations", [])) if st.session_state.get("last_citations") and not reply.startswith("Sorry") else ""); st.markdown(reply)
             st.session_state.messages.append({"role": "assistant", "content": reply})
             st.download_button(
                 "Download answer as PDF",
@@ -334,13 +335,13 @@ if prompt:
                 f"\n\n--- Uploaded document: {st.session_state.get('doc_name', '')} ---"
                 f"\n{context}\n--- End of document ---"
             )
-        history = [{"role": "system", "content": system}] + st.session_state.messages
+        st.session_state.last_citations = st.session_state.get("last_citations", []) if st.session_state.get("doc_chunks") else []; history = [{"role": "system", "content": system}] + st.session_state.messages
         with st.chat_message("assistant"):
             try:
                 reply = llm.invoke(history).content
             except Exception as exc:
                 reply = f"Sorry - the model request failed: {exc}"
-            st.markdown(reply)
+            reply += (chr(10) + chr(10) + "**Sources**" + chr(10) + chr(10).join("- [" + c + "]" for c in st.session_state.get("last_citations", [])) if st.session_state.get("last_citations") and not reply.startswith("Sorry") else ""); st.markdown(reply)
             st.session_state.messages.append({"role": "assistant", "content": reply})
             st.download_button(
                 "Download answer as PDF",
