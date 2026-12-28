@@ -48,7 +48,7 @@ class Chunk(str):
 @dataclass(frozen=True)
 class RetrievalResult:
     chunks: Tuple[Chunk, ...]
-    mode: str  # "semantic" or "keyword"
+    mode: str  # "embeddings" or "keyword"
     model: Optional[str] = None
     scores: Tuple[float, ...] = ()
 
@@ -180,7 +180,7 @@ def _as_chunks(chunks):
 
 
 def retrieve_detailed(query, chunks, top_k=4, embedder=None):
-    """Rank chunks for a query; semantic first, keyword as fallback."""
+    """Rank chunks for a query; embeddings first, keyword as fallback."""
     chunks = _as_chunks(chunks)
     if not chunks or top_k <= 0:
         return RetrievalResult((), "keyword")
@@ -190,7 +190,7 @@ def retrieve_detailed(query, chunks, top_k=4, embedder=None):
             vectors = _chunk_vectors(chunks, embedder)
             query_vector = _encode([query], embedder)[0]
             scores = [cosine_similarity(query_vector, v) for v in vectors]
-            mode, model = "semantic", embedding_model_name()
+            mode, model = "embeddings", embedding_model_name()
         except Exception:
             scores = None  # any embedding failure -> keyword fallback
     if scores is None:
