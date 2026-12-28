@@ -211,3 +211,57 @@ def retrieve(query, chunks, top_k=4, embedder=None):
 def embed_chunks(chunks):
     """Embed chunks for the persistent vector store."""
     return _chunk_vectors(list(chunks), None)
+
+# --- Hybrid retrieval (semantic + BM25-style keyword, RRF fusion) + evaluation ---
+import math as _math
+from collections import Counter as _Counter
+
+def _bm25_scores(question, chunks):
+    docs = [_tokens(c.text) for c in chunks]
+    q = _tokens(question)
+    if not docs or not q:
+        return [0.0] * len(chunks)
+    avg_len = sum(len(d) for d in docs) / len(docs) or 1
+    df = _Counter()
+    for d in docs:
+        df.update(set(d))
+    scores = []
+    for d in docs:
+        tf = _Counter(d); score = 0.0
+        for term in q:
+            idf = _math.log(1 + (len(docs) - df[term] + 0.5) / (df[term] + 0.5))
+            denom = tf[term] + 1.5 * (0.25 + 0.75 * len(d) / avg_len)
+            score += idf * (tf[term] * 2.5 / denom if denom else 0)
+        scores.append(score)
+    return scores
+
+def hybrid_retrieve(question, chunks, k=4, vector_store=None):
+    """Fuse semantic ranking with BM25 keyword ranking via reciprocal rank fusion."""
+    semantic = retrieve_detailed(question, chunks, k=max(k * 3, k), vector_store=vector_store)
+    bm25 = _bm25_scores(question, chunks)
+    keyword_order = sorted(range(len(chunks)), key=lambda i: bm25[i], reverse=True)
+    fused = {}
+    for rank, (chunk, score, method) in enumerate(semantic):
+        fused[id(chunk)] = [chunk, 1 / (60 + rank + 1), method + '+hybrid']
+    for rank, i in enumerate(keyword_order):
+        if bm25[i] <= 0:
+            continue
+        entry = fused.setdefault(id(chunks[i]), [chunks[i], 0.0, 'hybrid'])
+        entry[1] += 1 / (60 + rank + 1)
+    ranked = sorted(fused.values(), key=lambda x: x[1], reverse=True)[:k]
+    return [(chunk, score, method) for chunk, score, method in ranked]
+
+def evaluate_retrieval(cases, chunks, k=4, vector_store=None):
+    """cases: [{'question': str, 'relevant': [chunk_index, ...]}]. Returns recall@k and MRR."""
+    if not cases:
+        return {'recall_at_k': 0.0, 'mrr': 0.0, 'cases': 0}
+    recalls, rrs = [], []
+    index_of = {id(c): i for i, c in enumerate(chunks)}
+    for case in cases:
+        hits = hybrid_retrieve(case['question'], chunks, k=k, vector_store=vector_store)
+        hit_ids = [index_of[id(c)] for c, _, _ in hits]
+        relevant = set(case['relevant'])
+        recalls.append(len(relevant & set(hit_ids)) / len(relevant) if relevant else 0)
+        rr = next((1 / (i + 1) for i, hid in enumerate(hit_ids) if hid in relevant), 0)
+        rrs.append(rr)
+    return {'recall_at_k': sum(recalls) / len(recalls), 'mrr': sum(rrs) / len(rrs), 'cases': len(cases)}
