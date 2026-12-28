@@ -6,7 +6,7 @@ How it works, in plain terms:
    and chunk number. That metadata is what makes citations possible.
 2. FastEmbed (a small ONNX model, BAAI/bge-small-en-v1.5) turns the
    question and each chunk into vectors; chunks are ranked by cosine
-   similarity in memory. There is no persistent vector database.
+   similarity; vectors can be persisted in a local FAISS index (vector_store.py).
 3. If FastEmbed is unavailable or fails, ranking falls back to simple
    keyword overlap, and the result says which mode was used.
 
@@ -179,7 +179,7 @@ def _as_chunks(chunks):
             for number, chunk in enumerate(chunks, start=1)]
 
 
-def retrieve_detailed(query, chunks, top_k=4, embedder=None):
+def retrieve_detailed(query, chunks, top_k=4, embedder=None, chunk_vectors=None):
     """Rank chunks for a query; embeddings first, keyword as fallback."""
     chunks = _as_chunks(chunks)
     if not chunks or top_k <= 0:
@@ -187,7 +187,7 @@ def retrieve_detailed(query, chunks, top_k=4, embedder=None):
     mode, model, scores = "keyword", None, None
     if not embeddings_disabled():
         try:
-            vectors = _chunk_vectors(chunks, embedder); assert len(vectors) == len(chunks), "wrong vector count"
+            vectors = chunk_vectors if chunk_vectors and len(chunk_vectors) == len(chunks) else _chunk_vectors(chunks, embedder); assert len(vectors) == len(chunks), "wrong vector count"
             query_vector = _encode([query], embedder)[0]
             scores = [cosine_similarity(query_vector, v) for v in vectors]
             mode, model = "embeddings", embedding_model_name()
@@ -207,3 +207,7 @@ def retrieve_detailed(query, chunks, top_k=4, embedder=None):
 
 def retrieve(query, chunks, top_k=4, embedder=None):
     return list(retrieve_detailed(query, chunks, top_k, embedder).chunks)
+
+def embed_chunks(chunks):
+    """Embed chunks for the persistent vector store."""
+    return _chunk_vectors(list(chunks), None)
