@@ -187,7 +187,7 @@ def retrieve_detailed(query, chunks, top_k=4, embedder=None):
     mode, model, scores = "keyword", None, None
     if not embeddings_disabled():
         try:
-            vectors = _chunk_vectors(chunks, embedder)
+            vectors = _chunk_vectors(chunks, embedder); assert len(vectors) == len(chunks), "wrong vector count"
             query_vector = _encode([query], embedder)[0]
             scores = [cosine_similarity(query_vector, v) for v in vectors]
             mode, model = "embeddings", embedding_model_name()
