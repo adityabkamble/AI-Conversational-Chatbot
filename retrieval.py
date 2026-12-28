@@ -265,3 +265,41 @@ def evaluate_retrieval(cases, chunks, k=4, vector_store=None):
         rr = next((1 / (i + 1) for i, hid in enumerate(hit_ids) if hid in relevant), 0)
         rrs.append(rr)
     return {'recall_at_k': sum(recalls) / len(recalls), 'mrr': sum(rrs) / len(rrs), 'cases': len(cases)}
+
+# Corrected hybrid implementation for Chunk (str subclass) API
+def _bm25_scores(question, chunks):  # noqa: F811
+    docs = [_tokens(str(c)) for c in chunks]; q = _tokens(question)
+    if not docs or not q: return [0.0] * len(chunks)
+    avg = sum(len(d) for d in docs) / len(docs) or 1
+    df = _Counter()
+    for d in docs: df.update(set(d))
+    out = []
+    for d in docs:
+        tf = _Counter(d); score = 0.0
+        for term in q:
+            idf = _math.log(1 + (len(docs) - df[term] + 0.5) / (df[term] + 0.5))
+            denom = tf[term] + 1.5 * (0.25 + 0.75 * len(d) / avg)
+            score += idf * (tf[term] * 2.5 / denom if denom else 0)
+        out.append(score)
+    return out
+
+def hybrid_retrieve(question, chunks, k=4, embedder=None, chunk_vectors=None):  # noqa: F811
+    semantic = retrieve(question, chunks, top_k=max(k * 3, k), embedder=embedder, chunk_vectors=chunk_vectors)
+    bm25 = _bm25_scores(question, chunks)
+    fused = {}
+    for rank, chunk in enumerate(semantic):
+        fused[id(chunk)] = [chunk, 1 / (60 + rank + 1)]
+    for rank, i in enumerate(sorted(range(len(chunks)), key=lambda i: bm25[i], reverse=True)):
+        if bm25[i] <= 0: continue
+        fused.setdefault(id(chunks[i]), [chunks[i], 0.0])[1] += 1 / (60 + rank + 1)
+    return [c for c, _ in sorted(fused.values(), key=lambda x: x[1], reverse=True)[:k]]
+
+def evaluate_retrieval(cases, chunks, k=4, embedder=None, chunk_vectors=None):  # noqa: F811
+    if not cases: return {'recall_at_k': 0.0, 'mrr': 0.0, 'cases': 0}
+    index_of = {id(c): i for i, c in enumerate(chunks)}; recalls = []; rrs = []
+    for case in cases:
+        hits = hybrid_retrieve(case['question'], chunks, k=k, embedder=embedder, chunk_vectors=chunk_vectors)
+        hit_ids = [index_of[id(c)] for c in hits]; relevant = set(case['relevant'])
+        recalls.append(len(relevant & set(hit_ids)) / len(relevant) if relevant else 0)
+        rrs.append(next((1 / (i + 1) for i, h in enumerate(hit_ids) if h in relevant), 0))
+    return {'recall_at_k': sum(recalls) / len(recalls), 'mrr': sum(rrs) / len(rrs), 'cases': len(cases)}
