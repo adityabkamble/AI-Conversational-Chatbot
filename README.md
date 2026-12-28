@@ -20,8 +20,8 @@ from.
   are cited by file name and chunk only.
 - **Semantic retrieval:** FastEmbed (`BAAI/bge-small-en-v1.5`, ONNX)
   embeds the question and chunks; chunks are ranked by cosine
-  similarity **in memory for the session only — there is no persistent
-  vector database**.
+  similarity, and chunk vectors are saved in a **persistent local FAISS
+  vector store** (`vector_store.py`, see limits below).
 - **Keyword fallback:** if FastEmbed cannot load or encode, ranking
   falls back to keyword overlap and the UI says which mode was used.
 - **Sample document** with one-click questions, so the app can be tried
@@ -81,7 +81,7 @@ no API key and no model download. GitHub Actions runs them on every push.
 
 ## Limitations (honest list)
 
-- Documents, chunks, embeddings and chat history live **only in the
+- Chat history lives only in the session. Documents, chunks and embeddings are saved in the local FAISS store (below), but on Streamlit Cloud that disk is **ephemeral**: redeploy, reboot or sleep/wake can delete it, so it is not durable backup storage.
   Streamlit session**; nothing is stored in a database, and a new session
   starts empty.
 - Scanned/image-only PDFs have no extractable text (no OCR), so they
@@ -96,3 +96,14 @@ no API key and no model download. GitHub Actions runs them on every push.
 
 Python · Streamlit · LangChain · Groq · FastEmbed (ONNX) · pypdf ·
 python-docx · fpdf2
+
+## Persistent vector store (FAISS)
+
+Attached documents are embedded with FastEmbed and saved by `vector_store.py` to `data/vector_store/` (override with `VECTOR_STORE_DIR`): `index.faiss` (FAISS `IndexFlatIP` over normalised vectors, so inner product = cosine similarity) plus `chunks.json` (chunk text, source file, PDF page, chunk number). On a later visit the saved chunks and vectors are restored, so you can ask questions without re-attaching, with the same citations. Remove document deletes the saved store.
+
+Honest limits, especially on Streamlit Community Cloud:
+
+- The store is a local directory on the app server, not a hosted/managed vector database (no Chroma Cloud, Pinecone, etc.).
+- Streamlit Cloud filesystem is ephemeral: persistence survives new browser sessions while the same container keeps running, but redeploy, reboot, sleep/wake or container reset can wipe it. Locally it persists until deleted.
+- The saved store is shared by everyone who opens the app link, so anyone could query saved documents. Do not upload sensitive files; clear with Remove document when done.
+- CV wording that is truthful: "Persistent local FAISS vector store with FastEmbed embeddings and source citations; on Streamlit Cloud persistence is best-effort because the filesystem is ephemeral." Do not claim durable cloud vector database storage.
