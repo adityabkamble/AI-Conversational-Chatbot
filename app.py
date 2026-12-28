@@ -14,7 +14,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from document_loader import extract_pages
-from retrieval import DEFAULT_EMBEDDING_MODEL, chunk_text, retrieve_detailed
+from retrieval import DEFAULT_EMBEDDING_MODEL, chunk_pages, chunk_text, retrieve_detailed
 
 from datetime import datetime
 
