@@ -17,8 +17,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install test dependencies
-        run: pip install pytest pypdf
+        run: pip install pytest pypdf faiss-cpu
       - name: Compile the app
-        run: python -m py_compile app.py retrieval.py document_loader.py pdf_export.py
+        run: python -m py_compile app.py retrieval.py document_loader.py pdf_export.py vector_store.py
       - name: Run tests
-        run: python -m pytest -q test_pdf_export.py test_retrieval.py test_citations.py
+        run: python -m pytest -q test_pdf_export.py test_retrieval.py test_citations.py test_vector_store.py
