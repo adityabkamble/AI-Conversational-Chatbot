@@ -27,7 +27,7 @@ GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL
 
 SAMPLE_NAME = "Sample: How semantic search works.txt"
-SAMPLE_text = []"How semantic search works
+SAMPLE_TEXT = """How semantic search works
 
 Semantic embeddings turn text into lists of numbers (vectors) that capture
 meaning, so passages about similar ideas end up close together even when
