@@ -13,8 +13,8 @@ import os
 import streamlit as st
 from dotenv import load_dotenv
 
-from document_loader import extract_pages
-from retrieval import DEFAULT_EMBEDDING_MODEL, chunk_pages, chunk_text, retrieve_detailed
+import vector_store; from document_loader import extract_pages
+from retrieval import DEFAULT_EMBEDDING_MODEL, chunk_pages, embed_chunks, chunk_text, retrieve_detailed
 
 from datetime import datetime
 
@@ -27,7 +27,7 @@ GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL") or DEFAULT_EMBEDDING_MODEL
 
 SAMPLE_NAME = "Sample: How semantic search works.txt"
-SAMPLE_TEXT = """How semantic search works
+SAMPLE_text = []"How semantic search works
 
 Semantic embeddings turn text into lists of numbers (vectors) that capture
 meaning, so passages about similar ideas end up close together even when
@@ -139,15 +139,15 @@ with st.sidebar:
     if st.button("Remove document", use_container_width=True):
         if st.session_state.get("doc_id"):
             st.session_state.removed_doc_id = st.session_state["doc_id"]
-        for key in ("doc_chunks", "doc_name", "doc_id", "doc_chars", "retrieval_mode", "retrieval_model"):
-            st.session_state.pop(key, None)
+        for key in ("doc_chunks", "doc_name", "doc_id", "doc_chars", "retrieval_mode", "retrieval_model", "doc_vectors", "restored_from_store", "vector_store_saved"):
+            st.session_state.pop(key, None); vector_store.clear()
         st.rerun()
 
 
 def load_document(name, text, doc_id, append=False):  # text: str or [(page, text)]
     st.session_state.doc_chunks = (st.session_state.get("doc_chunks", []) if append else []) + (chunk_pages(text, source=name) if isinstance(text, list) else chunk_text(text, source=name))
     st.session_state.doc_name = (st.session_state.get("doc_name") + ", " + name if append and st.session_state.get("doc_name") else name)
-    st.session_state.doc_id = doc_id
+    st.session_state.doc_id = doc_id; st.session_state.vector_store_saved, st.session_state.doc_vectors = vector_store.save(st.session_state.doc_chunks, embed_chunks) if doc_id != "sample-document" else (False, []); st.session_state.restored_from_store = False
     st.session_state.doc_chars = (st.session_state.get("doc_chars", 0) if append else 0) + (len(text.strip()) if isinstance(text, str) else sum(len(t) for _p, t in text))
     st.session_state.pop("retrieval_mode", None)
     st.session_state.pop("retrieval_model", None)
@@ -180,13 +180,13 @@ if False:  # duplicate upload removed; documents attach via + in the chat box
             text = extract_pages(uploaded)
         except Exception as exc:
             st.warning(f"That document could not be read ({exc}). Please try another file.")
-            text = ""
+            text = []
         if any(t.strip() for _p, t in text):
             load_document(uploaded.name, text, doc_id)
         elif text is not None:
             st.warning("No readable text was found in that document. Please try another file.")
 
-chunks = st.session_state.get("doc_chunks") or []
+_restored = vector_store.load() if not st.session_state.get("doc_chunks") else ([], []); st.session_state.doc_chunks = st.session_state.get("doc_chunks") or _restored[0]; st.session_state.doc_vectors = st.session_state.get("doc_vectors") or _restored[1]; st.session_state.doc_name = st.session_state.get("doc_name") or (", ".join(sorted({c.source for c in _restored[0]})) if _restored[0] else None); st.session_state.restored_from_store = bool(_restored[0]); chunks = st.session_state.doc_chunks
 if chunks:
     st.success(
         f"Document loaded: {st.session_state.get('doc_name', 'uploaded document')} "
@@ -228,7 +228,7 @@ for column, question in zip(st.columns(len(SAMPLE_QUESTIONS)), SAMPLE_QUESTIONS)
 
 
 def build_context(prompt):
-    chunks = st.session_state.get("doc_chunks") or []  # refresh: + attachment may have just loaded
+    _restored = vector_store.load() if not st.session_state.get("doc_chunks") else ([], []); st.session_state.doc_chunks = st.session_state.get("doc_chunks") or _restored[0]; st.session_state.doc_vectors = st.session_state.get("doc_vectors") or _restored[1]; st.session_state.doc_name = st.session_state.get("doc_name") or (", ".join(sorted({c.source for c in _restored[0]})) if _restored[0] else None); st.session_state.restored_from_store = bool(_restored[0]); chunks = st.session_state.doc_chunks  # refresh: + attachment may have just loaded
     """Always include uploaded chunks: relevant first, then the rest."""
     if not chunks:
         return ""
@@ -366,7 +366,7 @@ with st.sidebar:
 
 st.divider()
 st.caption(
-    "Chunks and embeddings are held in memory for this session only; no "
-    "external vector database is used. Relevant chunks are sent first, up "
+    "Documents are saved in a local FAISS vector store on the app server and restored in later sessions while the same container runs. Streamlit Cloud storage is ephemeral: redeploy, reboot or sleep can delete it, and anyone with the app link could query saved documents, so do not upload sensitive files. Remove document deletes the saved store. "
+    "Relevant chunks are sent first, up "
     f"to {CONTEXT_BUDGET:,} characters of document context per answer."
 )
