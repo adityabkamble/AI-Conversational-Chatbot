@@ -107,3 +107,21 @@ Honest limits, especially on Streamlit Community Cloud:
 - Streamlit Cloud filesystem is ephemeral: persistence survives new browser sessions while the same container keeps running, but redeploy, reboot, sleep/wake or container reset can wipe it. Locally it persists until deleted.
 - The saved store is shared by everyone who opens the app link, so anyone could query saved documents. Do not upload sensitive files; clear with Remove document when done.
 - CV wording that is truthful: "Persistent local FAISS vector store with FastEmbed embeddings and source citations; on Streamlit Cloud persistence is best-effort because the filesystem is ephemeral." Do not claim durable cloud vector database storage.
+
+## Architecture
+
+`upload PDF/TXT/DOCX → extract text → chunk with overlap → FastEmbed embeddings → local FAISS index → retrieve top chunks → Groq (via LangChain) answers with [file, page, chunk] citations`
+
+## Differentiator
+
+Document RAG over files the user supplies — unlike the Agentic AI Research Assistant (live web research) and the Real-time Chat App (Socket.IO transport, no AI).
+
+## Limitations
+
+- The FAISS index is stored locally; on Streamlit Cloud persistence is best-effort and the index can reset when the app restarts.
+- Retrieval quality depends on chunking and embedding quality; no formal RAG evaluation set (faithfulness/recall) is included yet.
+- Answers depend on the Groq model and API availability.
+
+## Tests
+
+26 pytest tests across `test_citations.py`, `test_retrieval.py`, `test_attachment.py`, `test_pdf_extraction.py` and `test_vector_store.py`, run in CI.
