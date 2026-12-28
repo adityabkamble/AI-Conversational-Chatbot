@@ -53,3 +53,11 @@ def test_embeddings_disabled_env(monkeypatch):
     monkeypatch.setenv("EMBEDDINGS_DISABLED", "1")
     result = retrieve_detailed("loyal dogs", list(VECTORS), 1)
     assert result.mode == "keyword"
+
+from retrieval import Chunk, evaluate_retrieval, hybrid_retrieve
+def test_hybrid_retrieval_and_evaluation():
+    chunks = [Chunk('cats are small mammals'), Chunk('dogs are loyal animals'), Chunk('quantum computers use qubits')]
+    hits = hybrid_retrieve('cats mammals', chunks, k=2)
+    assert hits and 'cats' in str(hits[0])
+    metrics = evaluate_retrieval([{'question': 'cats mammals', 'relevant': [0]}, {'question': 'quantum qubits', 'relevant': [2]}], chunks, k=2)
+    assert metrics['cases'] == 2 and metrics['recall_at_k'] == 1.0 and metrics['mrr'] > 0
