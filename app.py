@@ -94,7 +94,7 @@ st.markdown(
 st.subheader("How it works")
 steps = [
     ("1. Add a document", "Attach a PDF, TXT or DOCX with the + in the message box, or load the sample document."),
-    ("2. Chunk the text", "The extracted text is split into overlapping chunks kept in your session."),
+    ("2. Chunk the text", "The extracted text is split into overlapping chunks saved in a local FAISS vector store."),
     ("3. Embed and retrieve", f"FastEmbed ({EMBEDDING_MODEL}) embeds chunks and your question; cosine similarity ranks them, with keyword fallback."),
     ("4. Answer with Groq", "The most relevant chunks go first into the context for the Groq chat model."),
 ]
@@ -186,7 +186,7 @@ if False:  # duplicate upload removed; documents attach via + in the chat box
         elif text is not None:
             st.warning("No readable text was found in that document. Please try another file.")
 
-_restored = vector_store.load() if not st.session_state.get("doc_chunks") else ([], []); st.session_state.doc_chunks = st.session_state.get("doc_chunks") or _restored[0]; st.session_state.doc_vectors = st.session_state.get("doc_vectors") or _restored[1]; st.session_state.doc_name = st.session_state.get("doc_name") or (", ".join(sorted({c.source for c in _restored[0]})) if _restored[0] else None); st.session_state.restored_from_store = bool(_restored[0]); chunks = st.session_state.doc_chunks
+_restored = vector_store.load() if not st.session_state.get("doc_chunks") else ([], []); st.session_state.doc_chunks = st.session_state.get("doc_chunks") or _restored[0]; st.session_state.doc_vectors = st.session_state.get("doc_vectors") or _restored[1]; st.session_state.doc_name = st.session_state.get("doc_name") or (", ".join(sorted({c.source for c in _restored[0]})) if _restored[0] else None); st.session_state.doc_chars = st.session_state.get("doc_chars") or sum(len(c) for c in _restored[0]); st.session_state.restored_from_store = bool(_restored[0]); chunks = st.session_state.doc_chunks
 if chunks:
     st.success(
         f"Document loaded: {st.session_state.get('doc_name', 'uploaded document')} "
@@ -228,7 +228,7 @@ for column, question in zip(st.columns(len(SAMPLE_QUESTIONS)), SAMPLE_QUESTIONS)
 
 
 def build_context(prompt):
-    _restored = vector_store.load() if not st.session_state.get("doc_chunks") else ([], []); st.session_state.doc_chunks = st.session_state.get("doc_chunks") or _restored[0]; st.session_state.doc_vectors = st.session_state.get("doc_vectors") or _restored[1]; st.session_state.doc_name = st.session_state.get("doc_name") or (", ".join(sorted({c.source for c in _restored[0]})) if _restored[0] else None); st.session_state.restored_from_store = bool(_restored[0]); chunks = st.session_state.doc_chunks  # refresh: + attachment may have just loaded
+    _restored = vector_store.load() if not st.session_state.get("doc_chunks") else ([], []); st.session_state.doc_chunks = st.session_state.get("doc_chunks") or _restored[0]; st.session_state.doc_vectors = st.session_state.get("doc_vectors") or _restored[1]; st.session_state.doc_name = st.session_state.get("doc_name") or (", ".join(sorted({c.source for c in _restored[0]})) if _restored[0] else None); st.session_state.doc_chars = st.session_state.get("doc_chars") or sum(len(c) for c in _restored[0]); st.session_state.restored_from_store = bool(_restored[0]); chunks = st.session_state.doc_chunks  # refresh: + attachment may have just loaded
     """Always include uploaded chunks: relevant first, then the rest."""
     if not chunks:
         return ""
