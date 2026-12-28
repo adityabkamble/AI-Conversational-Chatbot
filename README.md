@@ -1,108 +1,98 @@
-# AI Conversational Chatbot
+# AI Conversational Chatbot — Document Q&A with Citations
 
+**Live demo:** https://adityabkamble-ai-chatbot.streamlit.app/
 
-![Python](https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=flat&logo=streamlit&logoColor=white)
-![LangChain](https://img.shields.io/badge/LangChain-1C3C3C?style=flat)
-![Groq](https://img.shields.io/badge/Groq-LLM-orange?style=flat)
-
-A Streamlit chat app that talks to a Groq-hosted large language model through LangChain. You can chat generally, or attach a **PDF, TXT or DOCX** document using the **+** button in the chat box and ask questions about it: the app extracts the text, splits it into chunks, picks the chunks most relevant to your question, and passes them to the model as context.
-
-> **Retrieval:** document chunks are embedded locally with a lightweight ONNX model (FastEmbed), and the most relevant chunks are found with cosine similarity over in-memory NumPy vectors — no hosted vector database. If embeddings are unavailable, it falls back to keyword-overlap scoring.
-
-![AI Conversational Chatbot home screen with document attached in the chat box](docs/screenshots/home.png)
-
-*Home screen: attach a PDF, TXT or DOCX document using the + button in the chat box, or load the bundled sample document to try document Q&A straight away.*
-
-**Live demo:** https://ai-conversational-chatbot-v1.streamlit.app/
+A Streamlit chatbot powered by Groq (via LangChain). Chat generally, or
+attach documents with the **+** button in the message box and ask
+questions about them. Document answers show **source citations** — file
+name, PDF page and chunk number — so you can check where an answer came
+from.
 
 ## Features
 
-- General chat with streaming responses, powered by Groq via LangChain
-- Document Q&A over PDF/TXT/DOCX documents attached using the **+** button in the chat box only (ChatGPT-style) — ask questions about the document, or load the bundled sample document; the sidebar is for settings and export only
-- In-memory semantic retrieval with FastEmbed embeddings (keyword fallback)
-- Persistent chat history in the sidebar (SQLite), with rename and delete
-- Adjustable temperature and max tokens; download the conversation as Markdown
+- **Multi-document attach:** up to 5 PDF, TXT or DOCX files in one
+  message, using only the **+** button in the chat box (no separate
+  sidebar uploader).
+- **Source citations:** each retrieved chunk is labelled, for example
+  `[policy.pdf, p. 3, chunk 7]`. The model is instructed to cite those
+  exact labels inline, and the top retrieved sources are also listed
+  under the answer. TXT and DOCX have no reliable page numbers, so they
+  are cited by file name and chunk only.
+- **Semantic retrieval:** FastEmbed (`BAAI/bge-small-en-v1.5`, ONNX)
+  embeds the question and chunks; chunks are ranked by cosine
+  similarity **in memory for the session only — there is no persistent
+  vector database**.
+- **Keyword fallback:** if FastEmbed cannot load or encode, ranking
+  falls back to keyword overlap and the UI says which mode was used.
+- **Sample document** with one-click questions, so the app can be tried
+  without uploading anything.
+- **Download answer as PDF** (citations are part of the answer text, so
+  they are included), chat history in the session, and a mobile-friendly
+  layout.
 
-## Tech stack
+## How document Q&A works
 
-- **Frontend:** Streamlit
-- **LLM:** Groq API via LangChain (default model `openai/gpt-oss-120b`)
-- **Embeddings:** FastEmbed (`BAAI/bge-small-en-v1.5`, ONNX)
-- **Document parsing:** PyPDFLoader (PDF), python-docx (DOCX), plain text (TXT)
-- **Storage:** SQLite (chat history only)
+1. `document_loader.extract_pages()` extracts text per PDF page
+   (`pypdf`), or as one block for TXT/DOCX (`python-docx`, including
+   tables). Page numbers are kept, not thrown away.
+2. `retrieval.chunk_pages()` splits each page into overlapping chunks
+   (~800 characters). A `Chunk` is a normal string that also remembers
+   its source file, page and chunk number — that metadata is the
+   citation.
+3. `retrieval.retrieve_detailed()` ranks chunks from **all** attached
+   documents together: FastEmbed cosine similarity first, keyword
+   overlap as fallback. The most relevant chunks go first, up to a
+   12,000-character context budget.
+4. `app.py` sends the labelled chunks to the Groq model with an
+   instruction to cite the labels and never invent document contents,
+   then appends the top sources under the answer.
 
 ## Project structure
 
-```
-AI-Conversational-Chatbot/
-├── app.py                  # Streamlit UI: sidebar, chat, streaming, history
-├── config.py               # API keys, model and tuning constants
-├── llm.py                  # LangChain/Groq client, prompt building, streaming
-├── documents.py            # PDF/TXT/DOCX extraction, chunking, retrieval
-├── storage.py              # SQLite chat history (list, save, rename, delete)
-├── requirements.txt        # Python dependencies
-├── sample_document.txt     # Bundled sample for trying document Q&A
-├── docs/screenshots/       # README screenshots
-├── .streamlit/config.toml  # Streamlit theme
-└── .env.example            # Template for environment variables
+```text
+app.py               Streamlit UI, chat flow, citations display
+retrieval.py         Chunking, FastEmbed cosine ranking, keyword fallback
+document_loader.py   PDF/TXT/DOCX extraction with PDF page numbers
+pdf_export.py        Answer-to-PDF export (fpdf2)
+test_retrieval.py    Retrieval unit tests (fake embedder, no network)
+test_citations.py    Citation and multi-document tests
+requirements.txt     Pinned dependencies
 ```
 
-## Setup
-
-1. **Clone the repository**
-
-```bash
-git clone https://github.com/adityabkamble/AI-Conversational-Chatbot.git
-cd AI-Conversational-Chatbot
-```
-
-2. **Create and activate a virtual environment**
-
-```bash
-python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-```
-
-3. **Install dependencies**
+## Run locally
 
 ```bash
 pip install -r requirements.txt
-```
-
-4. **Configure your API key**
-
-Copy `.env.example` to `.env` and add your [Groq API key](https://console.groq.com/keys):
-
-```bash
-cp .env.example .env
-```
-
-## Usage
-
-```bash
 streamlit run app.py
 ```
 
-Then open http://localhost:8501 in your browser. For a quick try, load the bundled sample document and ask a question about it.
+Set `GROQ_API_KEY` in the environment or `.streamlit/secrets.toml`, or
+paste a key in the sidebar. Optional: `EMBEDDING_MODEL` overrides the
+FastEmbed model; `EMBEDDINGS_DISABLED=1` forces the keyword fallback.
 
-## Environment variables
+## Tests
 
-| Variable | Required | Description |
-|---|---|---|
-| `GROQ_API_KEY` | Yes | Your Groq API key |
-| `GROQ_MODEL` | No | Model name (default `openai/gpt-oss-120b`) |
+```bash
+python -m pytest -q
+```
 
-On Streamlit Cloud, set these under **Settings → Secrets** instead of `.env`.
+Tests use a fake embedder and in-memory files, so they need no network,
+no API key and no model download. GitHub Actions runs them on every push.
 
-## Troubleshooting
+## Limitations (honest list)
 
-- **"No Groq API key found"** — check `.env` exists next to `app.py` and contains `GROQ_API_KEY=...`, then restart the app.
-- **Port already in use** — run `streamlit run app.py --server.port 8502`.
-- **Embeddings fail to load on first run** — FastEmbed downloads the model once; check your connection, or the app falls back to keyword search.
-- **Scanned/image-only PDFs return no text** — the app extracts embedded text only; it does not run OCR.
+- Documents, chunks, embeddings and chat history live **only in the
+  Streamlit session**; nothing is stored in a database, and a new session
+  starts empty.
+- Scanned/image-only PDFs have no extractable text (no OCR), so they
+  cannot be answered from.
+- Only the most relevant chunks (up to the context budget) are sent to
+  the model, so whole-document summaries of very long files can miss
+  detail. Citations point to retrieved chunks; the model can still make
+  mistakes, so check the cited page for anything important.
+- Attach is capped at 5 files per message to keep retrieval fast.
 
-## Notes
+## Tech stack
 
-- Document chunks and their embeddings live in memory for the session only; chat history is stored in a local SQLite file (`chat_history.db`).
-- **Live demo** — a hosted copy is available on Streamlit Community Cloud; the link is in the repository description and the sidebar of the app.
+Python · Streamlit · LangChain · Groq · FastEmbed (ONNX) · pypdf ·
+python-docx · fpdf2
