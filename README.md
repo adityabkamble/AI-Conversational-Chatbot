@@ -124,4 +124,4 @@ Document RAG over files the user supplies — unlike the Agentic AI Research Ass
 
 ## Tests
 
-26 pytest tests across `test_citations.py`, `test_retrieval.py`, `test_attachment.py`, `test_pdf_extraction.py` and `test_vector_store.py`, run in CI.
+27 pytest tests across `test_citations.py`, `test_retrieval.py`, `test_attachment.py`, `test_pdf_export.py` and `test_vector_store.py`, run in CI.
