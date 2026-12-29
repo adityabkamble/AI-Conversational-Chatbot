@@ -127,4 +127,4 @@ Document RAG over files the user supplies — unlike the Agentic AI Research Ass
 ## Tests
 
 27 pytest tests across `test_citations.py`, `test_retrieval.py`, `test_attachment.py`, `test_pdf_export.py` and `test_vector_store.py`, run in CI.
-![AI Conversational Chatbot home screen](assets/screenshot-home.png)
+![AI Conversational Chatbot home screen](https://image.thum.io/get/width/900/https://adityabkamble-ai-chatbot.streamlit.app/)
