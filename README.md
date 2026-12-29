@@ -2,6 +2,8 @@
 
 **Live demo:** https://adityabkamble-ai-chatbot.streamlit.app/
 
+
+
 A Streamlit chatbot powered by Groq (via LangChain). Chat generally, or
 attach documents with the **+** button in the message box and ask
 questions about them. Document answers show **source citations** — file
@@ -82,8 +84,8 @@ no API key and no model download. GitHub Actions runs them on every push.
 ## Limitations (honest list)
 
 - Chat history lives only in the session. Documents, chunks and embeddings are saved in the local FAISS store (below), but on Streamlit Cloud that disk is **ephemeral**: redeploy, reboot or sleep/wake can delete it, so it is not durable backup storage.
-  Streamlit session**; nothing is stored in a database, and a new session
-  starts empty.
+  Streamlit session**; chat history is not stored in a database, and a new session
+  starts with empty chat history (saved documents may still be restored from local FAISS).
 - Scanned/image-only PDFs have no extractable text (no OCR), so they
   cannot be answered from.
 - Only the most relevant chunks (up to the context budget) are sent to
@@ -125,3 +127,4 @@ Document RAG over files the user supplies — unlike the Agentic AI Research Ass
 ## Tests
 
 27 pytest tests across `test_citations.py`, `test_retrieval.py`, `test_attachment.py`, `test_pdf_export.py` and `test_vector_store.py`, run in CI.
+![AI Conversational Chatbot home screen](assets/screenshot-home.png)
